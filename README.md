@@ -26,7 +26,7 @@ python -m pip install -r backend/requirements.txt
 # 1. local chain (chainId 31337)         2. deploy (writes contracts/deployments/localhost.json)
 cd contracts && npx hardhat node         cd contracts && npm run deploy
 # 3. backend                              4. frontend  -> http://localhost:5173
-cd backend && uvicorn app.main:app --port 8000     cd frontend && npm run dev
+cd backend && uvicorn app.main:app --port 8001     cd frontend && npm run dev
 # optional: ipfs daemon
 ```
 Re-run step 2 whenever the Hardhat node is restarted (state is in-memory), then reload the UI.
@@ -47,6 +47,7 @@ If MetaMask reports nonce errors after restarting the node: Settings → Advance
 2. Model appears in **Registry**. Open it → **+ New version** (owner only; prefilled from the previous manifest) → register v2.
 3. Model page shows blockchain details, version history, manifest, and **Compare versions** (metric deltas).
 4. **Verify** → choose model/version → upload the original file → ✔ VERIFIED. Flip one byte → ✘ FAILED.
+5. After either result, optionally choose **Record verification on-chain**. The connected wallet signs an immutable attestation for that exact version; the model page lists the verifier, result, computed hash, and transaction.
 
 ## Manifest & hashing
 Schema: `backend/app/schema.py` (`modelledger/1.0`; required: model name/version/architecture/framework; all sections accept extra keys;
@@ -57,8 +58,15 @@ the manifest contains the artifact CID and artifact SHA-256.
 
 ## Contract (`contracts/contracts/ModelRegistry.sol`)
 `registerModel`, `registerVersion(modelId, parentVersion, …)` (parent must equal current latest; owner only; unique label per model;
-append-only), `getModel`, `getVersion`, `getVersionHistory`, `verifyModel(modelId, version|0=latest)`, plus `modelCount/listModelIds/computeModelId`.
-Model ID = `keccak256(owner, name)`. Events: `ModelRegistered`, `VersionRegistered`.
+append-only), `attestVerification(modelId, version, computedHash)`, `getModel`, `getVersion`, `getVersionHistory`,
+`verifyModel(modelId, version|0=latest)`, plus `modelCount/listModelIds/computeModelId`.
+Model ID = `keccak256(owner, name)`. Events: `ModelRegistered`, `VersionRegistered`, `VerificationAttested`.
+
+Attestations are permissionless wallet transactions and are tied to one model version. The contract records the verifier address,
+the submitted hash, whether it matches the registered artifact hash, and the timestamp. This is an auditable wallet claim; the
+contract cannot prove that the verifier actually downloaded or hashed the file, nor identify the real person behind an address.
+The registry derives totals across all versions from `VerificationAttested` events, counting wallets other than the model owner:
+all attempts and matching hashes. These are verification transactions/claims by wallet addresses, not counts of distinct people.
 
 ## API
 `GET /api/config|health|models|models/{id}|versions/recent` · `GET /api/models/{id}/versions/{n}/manifest|artifact` ·

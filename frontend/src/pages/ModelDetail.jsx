@@ -33,11 +33,13 @@ function Compare({ a, b }) {
 
 export default function ModelDetail() {
   const { id } = useParams();
-  const { account } = useWallet();
+  const { account, cfg, getReadContract } = useWallet();
   const [model, setModel] = useState(null);
   const [sel, setSel] = useState(null);
   const [mf, setMf] = useState({});          // version number -> {manifest, metadataIntact}
   const [cmp, setCmp] = useState({ a: null, b: null });
+  const [attestations, setAttestations] = useState([]);
+  const [attestationErr, setAttestationErr] = useState(null);
   const [err, setErr] = useState(null);
 
   useEffect(() => {
@@ -52,6 +54,32 @@ export default function ModelDetail() {
   };
   useEffect(() => { load(sel); }, [sel]);                // eslint-disable-line
   useEffect(() => { load(cmp.a); load(cmp.b); }, [cmp]); // eslint-disable-line
+
+  useEffect(() => {
+    if (!cfg || !sel) return;
+    let cancelled = false;
+    setAttestations([]);
+    setAttestationErr(null);
+    try {
+      const contract = getReadContract();
+      contract.queryFilter(contract.filters.VerificationAttested(id, sel)).then((logs) => {
+        if (cancelled) return;
+        setAttestations(logs.map((log) => ({
+          verifier: log.args.verifier,
+          computedHash: log.args.computedHash,
+          registeredHash: log.args.registeredHash,
+          matches: log.args.matches,
+          timestamp: Number(log.args.timestamp),
+          transactionHash: log.transactionHash,
+        })).reverse());
+      }).catch((e) => {
+        if (!cancelled) setAttestationErr(e.message);
+      });
+    } catch (e) {
+      setAttestationErr(e.message);
+    }
+    return () => { cancelled = true; };
+  }, [cfg, getReadContract, id, sel]);
 
   if (err) return <div className="banner err">{err}</div>;
   if (!model) return <p className="muted">Loading…</p>;
@@ -109,6 +137,21 @@ export default function ModelDetail() {
           <div><h4>Artifact</h4><KV data={m.artifacts} /><h4>Environment</h4><KV data={m.environment} />
             <a className="btn secondary" href={`/api/models/${id}/versions/${sel}/artifact`}>Download artifact</a></div>
         </div>}
+      </section>
+      <section className="card">
+        <h3>Wallet attestations — {ver?.label || `version #${sel}`}</h3>
+        <p className="muted">Each entry records a wallet’s submitted hash and whether it matched this version’s registered artifact hash. The contract does not independently verify that the wallet computed the hash.</p>
+        {attestationErr && <div className="banner err">{attestationErr}</div>}
+        {!attestationErr && attestations.length === 0 && <p className="muted">No attestations recorded for this version.</p>}
+        {attestations.length > 0 && <table><thead><tr><th>Verifier wallet</th><th>Result</th><th>Time</th><th>Computed hash</th><th>Transaction</th></tr></thead><tbody>
+          {attestations.map((a) => <tr key={a.transactionHash}>
+            <td className="mono" title={a.verifier}>{short(a.verifier)}</td>
+            <td>{a.matches ? "MATCH" : "MISMATCH"}</td>
+            <td>{fmtDate(a.timestamp)}</td>
+            <td className="mono wrap">{a.computedHash}</td>
+            <td className="mono" title={a.transactionHash}>{short(a.transactionHash)}</td>
+          </tr>)}
+        </tbody></table>}
       </section>
       {model.versions.length > 1 && (
         <section className="card">

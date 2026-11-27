@@ -1,11 +1,35 @@
 import hashlib
 import io
+import json
 
 import pytest
 
 from app import config, storage
 from app.canonical import canonical_bytes, manifest_hash, sha256_hex
+from app.chain import _deployment, _external_verification_stats
 from app.schema import validate_manifest
+
+
+def test_external_verification_stats_counts_only_other_wallets():
+    logs = [
+        {"args": {"verifier": "0xOwner", "matches": True}},
+        {"args": {"verifier": "0xVerifier1", "matches": True}},
+        {"args": {"verifier": "0xVerifier2", "matches": False}},
+        {"args": {"verifier": "0xVerifier1", "matches": True}},
+    ]
+
+    assert _external_verification_stats(logs, "0xowner") == (3, 2)
+
+
+def test_deployment_config_reloads_after_redeploy(tmp_path, monkeypatch):
+    deployment_file = tmp_path / "localhost.json"
+    monkeypatch.setattr(config, "DEPLOYMENT_FILE", deployment_file)
+    deployment_file.write_text(json.dumps({"address": "0x1111", "abi": []}))
+
+    assert _deployment()["address"] == "0x1111"
+
+    deployment_file.write_text(json.dumps({"address": "0x2222", "abi": []}))
+    assert _deployment()["address"] == "0x2222"
 
 
 def test_canonical_key_order_and_whitespace():

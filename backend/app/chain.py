@@ -1,6 +1,5 @@
 """Read-only access to ModelRegistry. The contract is the source of truth; the backend never writes."""
 import json
-from functools import lru_cache
 
 from web3 import Web3
 from web3.exceptions import ContractLogicError
@@ -12,7 +11,6 @@ class ChainError(Exception):
     pass
 
 
-@lru_cache(maxsize=1)
 def _deployment() -> dict:
     if not config.DEPLOYMENT_FILE.is_file():
         raise ChainError(f"Deployment file not found: {config.DEPLOYMENT_FILE}. Run `npm run deploy` in contracts/.")
@@ -22,10 +20,6 @@ def _deployment() -> dict:
 def deployment_info() -> dict:
     d = _deployment()
     return {"address": d["address"], "chainId": d["chainId"], "abi": d["abi"], "rpcUrl": config.RPC_URL}
-
-
-def reset_cache():
-    _deployment.cache_clear()
 
 
 def _contract():
@@ -64,6 +58,19 @@ def _id(model_id: str) -> bytes:
     return b
 
 
+def _external_verification_stats(logs: list, owner: str) -> tuple[int, int]:
+    """Count verification attestations from wallets other than the model owner."""
+    total = successful = 0
+    for log in logs:
+        args = log["args"]
+        if args["verifier"].lower() == owner.lower():
+            continue
+        total += 1
+        if args["matches"]:
+            successful += 1
+    return total, successful
+
+
 def get_model(model_id: str) -> dict | None:
     c = _contract()
     try:
@@ -95,6 +102,8 @@ def list_models() -> list[dict]:
     for i in ids:
         m = _model(c.functions.getModel(i).call())
         m["latest"] = _version(c.functions.getVersion(i, m["versionCount"]).call())
+        logs = c.events.VerificationAttested().get_logs(from_block=0, argument_filters={"modelId": i})
+        m["verificationCount"], m["successfulVerificationCount"] = _external_verification_stats(logs, m["owner"])
         out.append(m)
     return out
 

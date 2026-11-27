@@ -15,9 +15,17 @@ export default function Registry() {
     <section className="card">
       <div className="row between"><h3>Model registry <span className="muted">({rows.length})</span></h3>
         <input placeholder="Search name, wallet, id…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: 280 }} /></div>
-      <table><thead><tr><th>Name</th><th>Author wallet</th><th>Latest version</th><th>Versions</th><th>Registered</th></tr></thead><tbody>
-        {rows.map((m) => (<tr key={m.id}><td><Link to={`/models/${m.id}`}>{m.name}</Link></td><td className="mono" title={m.owner}>{short(m.owner, 8, 6)}</td><td>{m.latest.label}</td><td>{m.versionCount}</td><td>{fmtDate(m.createdAt)}</td></tr>))}
-        {!rows.length && <tr><td colSpan="5" className="muted">No matching models.</td></tr>}
+      <table><thead><tr><th>Name</th><th>Author wallet</th><th>Latest version</th><th>Versions</th><th>Other-wallet verifications</th><th>Successful</th><th>Registered</th></tr></thead><tbody>
+        {rows.map((m) => (<tr key={m.id}>
+          <td><Link to={`/models/${m.id}`}>{m.name}</Link></td>
+          <td className="mono" title={m.owner}>{short(m.owner, 8, 6)}</td>
+          <td>{m.latest.label}</td>
+          <td>{m.versionCount}</td>
+          <td>{m.verificationCount}</td>
+          <td>{m.successfulVerificationCount}</td>
+          <td>{fmtDate(m.createdAt)}</td>
+        </tr>))}
+        {!rows.length && <tr><td colSpan="7" className="muted">No matching models.</td></tr>}
       </tbody></table>
     </section>
   );

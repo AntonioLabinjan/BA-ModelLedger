@@ -1,5 +1,6 @@
-const { expect } = require("chai");
-const { ethers } = require("hardhat");
+import { expect } from "chai";
+import { network } from "hardhat";
+const { ethers } = await network.create();
 const h = (s) => ethers.sha256(ethers.toUtf8Bytes(s));
 
 describe("ModelRegistry", () => {
@@ -53,6 +54,17 @@ describe("ModelRegistry", () => {
     expect(first.artifactHash).to.equal(h("a1"));
     expect(first.cid).to.equal("cid1");
     await expect(reg.verifyModel(id, 5)).to.be.revertedWithCustomError(reg, "UnknownVersion");
+  });
+
+  it("records wallet verification attestations for the selected version", async () => {
+    await expect(reg.connect(other).attestVerification(id, 1, h("a1")))
+      .to.emit(reg, "VerificationAttested");
+    await expect(reg.connect(other).attestVerification(id, 1, h("different")))
+      .to.emit(reg, "VerificationAttested");
+    await expect(reg.attestVerification(id, 2, h("a1")))
+      .to.be.revertedWithCustomError(reg, "UnknownVersion");
+    await expect(reg.attestVerification(id, 1, ethers.ZeroHash))
+      .to.be.revertedWithCustomError(reg, "InvalidHash");
   });
 
   it("paginates model ids", async () => {

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
-import { BrowserProvider, Contract } from "ethers";
+import { BrowserProvider, Contract, JsonRpcProvider } from "ethers";
 import { api } from "./api";
 
 const Ctx = createContext(null);
@@ -80,5 +80,10 @@ export function WalletProvider({ children }) {
     return new Contract(cfg.address, cfg.abi, signer);
   }, [cfg, ensureChain]);
 
-  return <Ctx.Provider value={{ account, cfg, error, connect, getContract }}>{children}</Ctx.Provider>;
+  const getReadContract = useCallback(() => {
+    if (!cfg) throw new Error("Backend config not loaded");
+    return new Contract(cfg.address, cfg.abi, new JsonRpcProvider(cfg.rpcUrl));
+  }, [cfg]);
+
+  return <Ctx.Provider value={{ account, cfg, error, connect, getContract, getReadContract }}>{children}</Ctx.Provider>;
 }

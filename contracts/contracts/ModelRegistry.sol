@@ -1,43 +1,15 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import "./IModelRegistry.sol";
+
 /// @title ModelRegistry
 /// @notice Append-only registry of ML model versions with hash references to off-chain artifacts.
-contract ModelRegistry {
-    struct Model {
-        bytes32 id;
-        string name;
-        address owner;
-        uint64 createdAt;
-        uint32 versionCount;
-    }
-
-    struct Version {
-        uint32 number;        // 1-based, sequential
-        uint32 parent;        // predecessor version number (0 for the first version)
-        string label;         // human version identifier, e.g. "1.0.0"
-        bytes32 artifactHash; // SHA-256 of the model artifact
-        bytes32 metadataHash; // SHA-256 of the canonical manifest JSON
-        string cid;           // IPFS CID of the manifest
-        address publisher;
-        uint64 timestamp;
-    }
-
-    mapping(bytes32 => Model) private _models;
-    mapping(bytes32 => Version[]) private _versions;
+contract ModelRegistry is IModelRegistry {
+    mapping(bytes32 => IModelRegistry.Model) private _models;
+    mapping(bytes32 => IModelRegistry.Version[]) private _versions;
     mapping(bytes32 => mapping(bytes32 => bool)) private _labelUsed;
     bytes32[] private _modelIds;
-
-    event ModelRegistered(bytes32 indexed modelId, address indexed owner, string name, uint32 versionNumber);
-    event VersionRegistered(
-        bytes32 indexed modelId,
-        uint32 indexed versionNumber,
-        uint32 parentVersion,
-        string label,
-        bytes32 artifactHash,
-        bytes32 metadataHash,
-        string cid
-    );
 
     error EmptyField();
     error ModelAlreadyExists(bytes32 modelId);
@@ -46,6 +18,7 @@ contract ModelRegistry {
     error WrongParent(uint32 expected, uint32 given);
     error DuplicateLabel(string label);
     error UnknownVersion(bytes32 modelId, uint32 versionNumber);
+    error InvalidHash(bytes32 hash);
 
     modifier modelExists(bytes32 modelId) {
         if (_models[modelId].owner == address(0)) revert UnknownModel(modelId);
@@ -68,7 +41,7 @@ contract ModelRegistry {
         modelId = computeModelId(msg.sender, name);
         if (_models[modelId].owner != address(0)) revert ModelAlreadyExists(modelId);
 
-        _models[modelId] = Model(modelId, name, msg.sender, uint64(block.timestamp), 0);
+        _models[modelId] = IModelRegistry.Model(modelId, name, msg.sender, uint64(block.timestamp), 0);
         _modelIds.push(modelId);
         emit ModelRegistered(modelId, msg.sender, name, 1);
         _addVersion(modelId, 0, label, artifactHash, metadataHash, cid);
@@ -83,7 +56,7 @@ contract ModelRegistry {
         bytes32 metadataHash,
         string calldata cid
     ) external modelExists(modelId) {
-        Model storage m = _models[modelId];
+        IModelRegistry.Model storage m = _models[modelId];
         if (m.owner != msg.sender) revert NotOwner(msg.sender, m.owner);
         if (parentVersion != m.versionCount) revert WrongParent(m.versionCount, parentVersion);
         _addVersion(modelId, parentVersion, label, artifactHash, metadataHash, cid);
@@ -102,24 +75,24 @@ contract ModelRegistry {
         if (_labelUsed[modelId][labelKey]) revert DuplicateLabel(label);
         _labelUsed[modelId][labelKey] = true;
 
-        Model storage m = _models[modelId];
+        IModelRegistry.Model storage m = _models[modelId];
         m.versionCount += 1;
         _versions[modelId].push(
-            Version(m.versionCount, parent, label, artifactHash, metadataHash, cid, msg.sender, uint64(block.timestamp))
+            IModelRegistry.Version(m.versionCount, parent, label, artifactHash, metadataHash, cid, msg.sender, uint64(block.timestamp))
         );
         emit VersionRegistered(modelId, m.versionCount, parent, label, artifactHash, metadataHash, cid);
     }
 
-    function getModel(bytes32 modelId) external view modelExists(modelId) returns (Model memory) {
+    function getModel(bytes32 modelId) external view modelExists(modelId) returns (IModelRegistry.Model memory) {
         return _models[modelId];
     }
 
-    function getVersion(bytes32 modelId, uint32 versionNumber) public view modelExists(modelId) returns (Version memory) {
+    function getVersion(bytes32 modelId, uint32 versionNumber) public view modelExists(modelId) returns (IModelRegistry.Version memory) {
         if (versionNumber == 0 || versionNumber > _versions[modelId].length) revert UnknownVersion(modelId, versionNumber);
         return _versions[modelId][versionNumber - 1];
     }
 
-    function getVersionHistory(bytes32 modelId) external view modelExists(modelId) returns (Version[] memory) {
+    function getVersionHistory(bytes32 modelId) external view modelExists(modelId) returns (IModelRegistry.Version[] memory) {
         return _versions[modelId];
     }
 
@@ -130,10 +103,30 @@ contract ModelRegistry {
         modelExists(modelId)
         returns (bytes32 artifactHash, bytes32 metadataHash, string memory cid, address owner, uint32 resolvedVersion)
     {
-        Model storage m = _models[modelId];
+        IModelRegistry.Model storage m = _models[modelId];
         resolvedVersion = versionNumber == 0 ? m.versionCount : versionNumber;
-        Version memory v = getVersion(modelId, resolvedVersion);
+        IModelRegistry.Version memory v = getVersion(modelId, resolvedVersion);
         return (v.artifactHash, v.metadataHash, v.cid, m.owner, resolvedVersion);
+    }
+
+    /// @notice Records a wallet's claim that it computed the given hash for a registered version.
+    /// @dev The contract compares the supplied hash with the registered artifact hash; it cannot verify
+    ///      that the caller actually possessed or hashed the artifact.
+    function attestVerification(bytes32 modelId, uint32 versionNumber, bytes32 computedHash)
+        external
+        modelExists(modelId)
+    {
+        if (computedHash == bytes32(0)) revert InvalidHash(computedHash);
+        IModelRegistry.Version memory v = getVersion(modelId, versionNumber);
+        emit VerificationAttested(
+            modelId,
+            versionNumber,
+            msg.sender,
+            computedHash,
+            v.artifactHash,
+            computedHash == v.artifactHash,
+            uint64(block.timestamp)
+        );
     }
 
     function modelCount() external view returns (uint256) {
